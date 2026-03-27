@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.DS_Store
+
+# Mongo local data (if any)
+*.log
+
+# Python cache
+__pycache__/
+

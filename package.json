@@ -1,0 +1,17 @@
+{
+  "name": "eg",
+  "version": "1.0.0",
+  "description": "This MVP detects deforestation-like signals (NDVI drop) and water-body shrinkage signals (NDWI drop) using real satellite imagery (Sentinel-2) through the Google Earth Engine API. It computes region-wise risk (Green/Yellow/Red), shows before/after thumbnails on an interactive Leaflet map, and triggers real-time dashboard notifications + optional email alerts.",
+  "main": "index.js",
+  "scripts": {
+    "dev": "concurrently -n backend,frontend \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
+    "test": "echo \"No tests\" && exit 0"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

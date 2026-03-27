@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pydantic
+earthengine-api
+torch
+torchvision
+scikit-learn
+pandas
+numpy
+reportlab
+python-dotenv
