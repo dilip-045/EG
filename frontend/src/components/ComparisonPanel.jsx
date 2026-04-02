@@ -1,4 +1,33 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import RiskTrendsChart from './RiskTrendsChart.jsx';
+
+function SafeImg({ src, alt, className, style }) {
+  const [errored, setErrored] = useState(false);
+  const handleError = useCallback(() => setErrored(true), []);
+
+  if (!src || errored) {
+    return (
+      <div
+        className={className}
+        style={{
+          ...style,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#0f172a',
+          color: '#94a3b8',
+          fontSize: '12px',
+          textAlign: 'center',
+          padding: '12px'
+        }}
+      >
+        Real satellite imagery unavailable for this area and date range.
+      </div>
+    );
+  }
+
+  return <img className={className} src={src} alt={alt} style={style} onError={handleError} />;
+}
 
 const SCORE_LEVEL = (score) => {
   if (score < 30) return 'Green';
@@ -173,7 +202,7 @@ export default function ComparisonPanel({ regionResult, historySeries, rankingIn
               {regionResult.before.startDate} — {regionResult.before.endDate}
             </div>
           </div>
-          {beforeImg ? <img className="compareImg" src={beforeImg} alt="Before satellite composite" style={{ marginTop: '4px' }}/> : null}
+          <SafeImg className="compareImg" src={beforeImg} alt="Before satellite composite" style={{ marginTop: '4px' }} />
           <div className="metricRow">
             <span className="metricKey">NDVI</span>
             <span className="metricVal">{regionResult.before.ndviMean.toFixed(4)}</span>
@@ -191,7 +220,7 @@ export default function ComparisonPanel({ regionResult, historySeries, rankingIn
               {regionResult.after.startDate} — {regionResult.after.endDate}
             </div>
           </div>
-          {afterImg ? <img className="compareImg" src={afterImg} alt="After satellite composite" style={{ marginTop: '4px' }}/> : null}
+          <SafeImg className="compareImg" src={afterImg} alt="After satellite composite" style={{ marginTop: '4px' }} />
           <div className="metricRow">
             <span className="metricKey">NDVI</span>
             <span className="metricVal">{regionResult.after.ndviMean.toFixed(4)}</span>
@@ -209,13 +238,13 @@ export default function ComparisonPanel({ regionResult, historySeries, rankingIn
         <div className="summaryItem">
           <div className="summaryTitle">Deforestation</div>
           <div className="summaryValue" style={{ color: forestRiskColor }}>
-            {regionResult.changes.forestRisk} ({ndviDrop.toFixed(2)}% NDVI drop)
+            {regionResult.changes.forestRisk} ({typeof ndviDrop === 'number' ? `${Math.abs(ndviDrop).toFixed(2)}% NDVI ${ndviDrop >= 0 ? 'drop' : 'increase'}` : '—'})
           </div>
         </div>
         <div className="summaryItem">
           <div className="summaryTitle">Water Shrinkage</div>
           <div className="summaryValue" style={{ color: waterRiskColor }}>
-            {regionResult.changes.waterRisk} ({ndwiDrop.toFixed(2)}% NDWI drop)
+            {regionResult.changes.waterRisk} ({typeof ndwiDrop === 'number' ? `${Math.abs(ndwiDrop).toFixed(2)}% NDWI ${ndwiDrop >= 0 ? 'drop' : 'increase'}` : '—'})
           </div>
         </div>
       </div>
@@ -244,14 +273,39 @@ export default function ComparisonPanel({ regionResult, historySeries, rankingIn
       <div className="divider" />
 
       <div className="summaryItem" style={{ padding: 12 }}>
-        <div className="summaryTitle">Sustainability Score (bonus)</div>
-        <div className="summaryValue">
-          {Math.max(0, Math.round(100 - regionResult.changes.overallRiskScore))} / 100
+        <div className="summaryTitle">Environmental Health Score</div>
+        <div className="summaryValue" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '24px', fontWeight: 'bold' }}>
+            {typeof regionResult.changes.environmentalHealthScore === 'number' 
+              ? Math.round(regionResult.changes.environmentalHealthScore) 
+              : Math.max(0, Math.round(100 - (regionResult.changes.overallRiskScore || 0)))} / 100
+          </span>
+          {(() => {
+            const cat = regionResult.changes.healthCategory;
+            const score = typeof regionResult.changes.environmentalHealthScore === 'number'
+              ? regionResult.changes.environmentalHealthScore
+              : Math.max(0, 100 - (regionResult.changes.overallRiskScore || 0));
+            const derivedCat = cat || (score >= 70 ? 'Safe' : score >= 40 ? 'Warning' : 'Critical');
+            const catColor = derivedCat === 'Safe' ? '#22c55e' : derivedCat === 'Warning' ? '#f59e0b' : '#ef4444';
+            return (
+              <span className="riskBadge" style={{ background: catColor }}>
+                {derivedCat}
+              </span>
+            );
+          })()}
         </div>
-        <div className="muted" style={{ marginTop: 6 }}>
-          Higher is better. Derived from the latest overall risk score.
+        <div className="muted" style={{ marginTop: 6, fontSize: '11px' }}>
+          Calculated by AI based on Forest Health (40%), Water Health (30%), and Risk Factor (30%).
         </div>
       </div>
+
+      <div className="divider" />
+      
+      <RiskTrendsChart 
+        regionId={regionResult.regionId} 
+        currentScore={regionResult.changes.overallRiskScore} 
+        momentumDrop={momentumNdviDropPct || momentumNdwiDropPct || 0} 
+      />
 
       {rankingInfo ? (
         <div className="summaryItem" style={{ padding: 12 }}>

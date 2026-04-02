@@ -8,7 +8,7 @@ import AlertTimeline from './components/AlertTimeline.jsx';
 import RunAnalysisButton from './components/RunAnalysisButton.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import RiskLegend from './components/RiskLegend.jsx';
-import Chatbot from './components/Chatbot.jsx';
+import CitizenReportPanel from './components/CitizenReportPanel.jsx';
 
 const THEME_KEY = 'ecowatch_theme';
 
@@ -116,6 +116,44 @@ export default function App() {
           </div>
         </div>
         <div className="topbarRight">
+          <button
+            onClick={async () => {
+              try {
+                const res = await api.get('/api/reports/summary?type=Weekly', { responseType: 'blob' });
+                const url = window.URL.createObjectURL(new Blob([res.data]));
+                const link = document.createElement('a');
+                link.href = url;
+                link.setAttribute('download', 'EcoGuard_Weekly_Report.pdf');
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+              } catch(err) {
+                alert('Failed to generate weekly report.');
+              }
+            }}
+            style={{ padding: '6px 12px', fontSize: '13px', cursor: 'pointer', backgroundColor: '#3b82f6', color: 'white', border: 'none', borderRadius: '4px', marginRight: '8px' }}
+          >
+            📊 Weekly Report
+          </button>
+          <button
+            onClick={async () => {
+              try {
+                const res = await api.get('/api/reports/summary?type=Monthly', { responseType: 'blob' });
+                const url = window.URL.createObjectURL(new Blob([res.data]));
+                const link = document.createElement('a');
+                link.href = url;
+                link.setAttribute('download', 'EcoGuard_Monthly_Report.pdf');
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+              } catch(err) {
+                alert('Failed to generate monthly report.');
+              }
+            }}
+            style={{ padding: '6px 12px', fontSize: '13px', cursor: 'pointer', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '4px', marginRight: '16px' }}
+          >
+            📊 Monthly Report
+          </button>
           <RiskLegend />
           <ThemeToggle theme={theme} onChange={setTheme} />
         </div>
@@ -126,7 +164,7 @@ export default function App() {
           <div className="controlsRow">
             <RunAnalysisButton
               onStarted={() => {
-                loadLatest().catch(console.error);
+                return loadLatest().catch(console.error);
               }}
             />
             {loadingLatest ? <div className="muted">Refreshing latest analysis…</div> : null}
@@ -147,7 +185,7 @@ export default function App() {
         </section>
       </main>
 
-      <Chatbot />
+      <CitizenReportPanel />
     </div>
   );
 }

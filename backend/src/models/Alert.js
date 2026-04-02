@@ -10,8 +10,9 @@ const AlertSchema = new mongoose.Schema(
     regionName: { type: String, required: true },
 
     type: { type: String, enum: ['FOREST_LOSS', 'WATER_SHRINKAGE'], required: true },
-    level: { type: String, enum: ['Green', 'Yellow', 'Red'], required: true },
+    level: { type: String, enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'], required: true },
     message: { type: String, required: true },
+    isInsideProtectedZone: { type: Boolean, default: false },
 
     emailStatus: {
       sent: { type: Boolean, default: false },

@@ -5,10 +5,7 @@ router.post('/', async (req, res, next) => {
   try {
     const { message } = req.body;
     
-    // Mocking Gemini LLM latency
-    await new Promise(resolve => setTimeout(resolve, 800));
-
-    let reply = "I'm still learning! But I can help track environmental risk based on satellite data.";
+    let reply = "I am the EcoGuard Expert System. I analyze real-time satellite data to track environmental risks.";
     const lowerMessage = (message || '').toLowerCase();
     
     if (lowerMessage.includes('risk') || lowerMessage.includes('alert')) {

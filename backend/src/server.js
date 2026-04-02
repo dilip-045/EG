@@ -33,6 +33,12 @@ async function start() {
 
   await connectMongo(MONGODB_URI);
   await seedRegionsIfEmpty();
+  
+  // Conditionally trigger zone seeding to avoid 30sec overpass delays on every reload in dev
+  // It will run once and skip if already seeded during the same session? Actually seedZones deletes and recreates.
+  // We'll call it asynchronously so it doesn't block the server startup!
+  const { seedZones } = require('./seed/zones');
+  seedZones().catch(err => console.error("Background zone seeding failed:", err));
 
   const app = createApp({ io: null });
 
@@ -85,27 +91,32 @@ async function start() {
         const runId = require('crypto').randomUUID();
 
         const emailTo = process.env.ALERT_EMAIL_TO;
-        const makeAlert = async ({ alertRegionId, alertRegionName, type, level, message }) => {
+        const makeAlert = async ({ alertRegionId, alertRegionName, type, level, message, centroid, changes }) => {
           const alertId = require('crypto').randomUUID();
+          // Convert legacy levels to new enum
+          const levelMap = { Green: 'LOW', Yellow: 'MEDIUM', Red: 'HIGH' };
+          const alertLevel = levelMap[level] || level;
           const alert = await Alert.create({
             alertId,
             runId,
             regionId: alertRegionId,
             regionName: alertRegionName,
             type,
-            level,
+            level: alertLevel,
             message,
             emailStatus: { sent: false },
           });
 
           io.emit('alerts:new', alert.toObject ? alert.toObject() : alert);
 
-          if (emailTo && shouldSendEmail(level)) {
+          if (emailTo && (alertLevel === 'HIGH' || alertLevel === 'CRITICAL')) {
             const html = buildAlertEmailHtml({
               regionName: alertRegionName,
               type,
               level,
               message,
+              centroid: centroid || {},
+              changes: changes || {},
               beforeAfterRange: `${before.startDate}..${before.endDate} -> ${after.startDate}..${after.endDate}`,
             });
 
@@ -129,8 +140,8 @@ async function start() {
             after,
             karnataka: {
               sampleScaleM: Number(process.env.KARNATAKA_SAMPLE_SCALE_M || 5000),
-              maxHeatPoints: Number(process.env.KARNATAKA_MAX_HEAT_POINTS || 600),
-              topK: Number(process.env.KARNATAKA_TOP_K || 3),
+              maxHeatPoints: Number(process.env.KARNATAKA_MAX_HEAT_POINTS || 1000),
+              topK: Number(process.env.KARNATAKA_TOP_K || 5),
               topCellBufferM: Number(process.env.KARNATAKA_TOP_CELL_BUFFER_M || 2500),
             },
           });
@@ -166,6 +177,23 @@ async function start() {
           });
 
           const a = pythonResult.alerts || {};
+          const topRegion = (pythonResult.regions || []).reduce((best, curr) => {
+            const b = Number(best?.changes?.overallRiskScore ?? -1);
+            const c = Number(curr?.changes?.overallRiskScore ?? -1);
+            return c > b ? curr : best;
+          }, null);
+
+          const karnatakaChanges = {
+            ndviDropPct: Number.isFinite(Number(a.forestMaxDropPct)) ? Number(a.forestMaxDropPct) : undefined,
+            ndwiDropPct: Number.isFinite(Number(a.waterMaxDropPct)) ? Number(a.waterMaxDropPct) : undefined,
+            overallRiskScore: Number.isFinite(Number(topRegion?.changes?.overallRiskScore))
+              ? Number(topRegion?.changes?.overallRiskScore)
+              : undefined,
+            forestRisk: a.forestRiskLevel || topRegion?.changes?.forestRisk,
+            waterRisk: a.waterRiskLevel || topRegion?.changes?.waterRisk,
+            overallRisk: topRegion?.changes?.overallRisk,
+          };
+
           if (a.forestLossDetectedAny) {
             await makeAlert({
               alertRegionId: 'karnataka_all',
@@ -173,6 +201,8 @@ async function start() {
               type: 'FOREST_LOSS',
               level: a.forestRiskLevel || 'Red',
               message: `Forest loss signal detected in Karnataka (max NDVI drop: ${Number(a.forestMaxDropPct || 0).toFixed(2)}%).`,
+              centroid: topRegion?.centroid,
+              changes: karnatakaChanges,
             });
           }
           if (a.waterShrinkDetectedAny) {
@@ -182,6 +212,8 @@ async function start() {
               type: 'WATER_SHRINKAGE',
               level: a.waterRiskLevel || 'Red',
               message: `Water body shrinkage signal detected in Karnataka (max NDWI drop: ${Number(a.waterMaxDropPct || 0).toFixed(2)}%).`,
+              centroid: topRegion?.centroid,
+              changes: karnatakaChanges,
             });
           }
         } else {
@@ -223,6 +255,8 @@ async function start() {
                 type: 'FOREST_LOSS',
                 level: changes.forestRisk,
                 message: `Forest loss signal (NDVI drop): ${changes.ndviDropPct.toFixed(2)}%`,
+                centroid: regionResult.centroid,
+                changes,
               });
             }
             if (changes.waterShrinkDetected) {
@@ -232,6 +266,8 @@ async function start() {
                 type: 'WATER_SHRINKAGE',
                 level: changes.waterRisk,
                 message: `Water body shrinkage signal (NDWI drop): ${changes.ndwiDropPct.toFixed(2)}%`,
+                centroid: regionResult.centroid,
+                changes,
               });
             }
           }

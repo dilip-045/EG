@@ -1,5 +1,0 @@
-earthengine-api==1.7.17
-
-# Optional (PyTorch enhancement / Siamese CNN):
-# torch (CPU/GPU) - install separately based on your environment
-

@@ -25,7 +25,7 @@ async function runAnalysisPython({ mode = 'regions', regions = [], before, after
       headers: {
         'Content-Type': 'application/json'
       },
-      timeout: 300000 // 5 minute timeout for long-running EE analysis
+      timeout: 600000 // 10 minute timeout for long-running EE analysis
     });
     
     return response.data;

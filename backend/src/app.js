@@ -23,7 +23,7 @@ function createApp({ io } = {}) {
     })
   );
   app.use(compression());
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '10mb' }));
   app.use(morgan('dev'));
 
   app.get('/health', (req, res) => res.json({ ok: true }));
@@ -33,6 +33,14 @@ function createApp({ io } = {}) {
   app.use('/api/alerts', alertsRoute);
   app.use('/api/chat', chatRoute);
   app.use('/api/report', reportRoute);
+  const reportsRoute = require('./routes/reports');
+  app.use('/api/reports', reportsRoute);
+  const zonesRoute = require('./routes/zones');
+  app.use('/api/zones', zonesRoute);
+  const predictRoute = require('./routes/predict');
+  app.use('/api/predict-risk', predictRoute);
+  const citizenReportsRoute = require('./routes/citizenReports');
+  app.use('/api/citizen-reports', citizenReportsRoute);
 
   // Error handler
   app.use((err, req, res, next) => {

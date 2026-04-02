@@ -8,7 +8,7 @@ def detect_anomalies(historical_data: list, current_drop: float) -> dict:
     drop (e.g., NDVI or NDWI) is statistically anomalous compared to the region's baseline.
     """
     if not historical_data or len(historical_data) < 5:
-        # Not enough data, return mock anomaly
+        # Threshold-based fallback when insufficient historical data is available
         is_anomaly = float(current_drop) > 15.0  # simple threshold if lacking data
         return {
             "is_anomaly": bool(is_anomaly),

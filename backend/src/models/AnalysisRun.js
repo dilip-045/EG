@@ -43,6 +43,9 @@ const RegionAnalysisSchema = new mongoose.Schema(
       overallRisk: { type: String, enum: ['Green', 'Yellow', 'Red'], required: true },
       overallRiskScore: { type: Number, required: true }, // 0-100
 
+      environmentalHealthScore: { type: Number }, // 0-100 calculated by AI service
+      healthCategory: { type: String, enum: ['Safe', 'Warning', 'Critical'] }, // safe, warning, critical
+
       forestLossDetected: { type: Boolean, required: true },
       waterShrinkDetected: { type: Boolean, required: true },
 

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const Region = require('../models/Region');
 const AnalysisRun = require('../models/AnalysisRun');
 const Alert = require('../models/Alert');
+const ProtectedZone = require('../models/ProtectedZone');
 const { runAnalysisPython } = require('../services/pythonRunner');
 const { sendAlertEmail, buildAlertEmailHtml } = require('../services/emailAlerts');
 
@@ -13,8 +14,8 @@ const BodySchema = z.object({
   mode: z.enum(['regions', 'karnataka']).optional().default('regions'),
   regionId: z.string().optional(),
   gridSampleScaleM: z.number().int().positive().optional().default(5000), // 5km default sampling
-  maxHeatPoints: z.number().int().positive().optional().default(600),
-  topK: z.number().int().positive().optional().default(3),
+  maxHeatPoints: z.number().int().nonnegative().optional().default(0),
+  topK: z.number().int().nonnegative().optional().default(0),
   before: z.object({ startDate: z.string(), endDate: z.string() }),
   after: z.object({ startDate: z.string(), endDate: z.string() }),
 });
@@ -41,6 +42,7 @@ router.post('/', async (req, res, next) => {
           sampleScaleM: body.gridSampleScaleM,
           maxHeatPoints: body.maxHeatPoints,
           topK: body.topK,
+          maxDistricts: 30,
           topCellBufferM: 2500, // area shown in the dashboard thumbnails for each top cell
         },
       });
@@ -87,6 +89,8 @@ router.post('/', async (req, res, next) => {
         waterRisk: r.changes.waterRisk,
         overallRisk: r.changes.overallRisk,
         overallRiskScore: r.changes.overallRiskScore,
+        environmentalHealthScore: r.changes.environmentalHealthScore,
+        healthCategory: r.changes.healthCategory,
         forestLossDetected: r.changes.forestLossDetected,
         waterShrinkDetected: r.changes.waterShrinkDetected,
         confidence: r.changes.confidence,
@@ -119,15 +123,46 @@ router.post('/', async (req, res, next) => {
     const emailTo = process.env.ALERT_EMAIL_TO;
     const shouldEmail = !!emailTo;
 
-    const makeAlert = async ({ alertRegionId, alertRegionName, type, level, message }) => {
+    const makeAlert = async ({ alertRegionId, alertRegionName, type, level, message, centroid, changes }) => {
+      // 1. Upgrade legacy logic: Green->LOW, Yellow->MEDIUM, Red->HIGH
+      let alertLevel = 'LOW';
+      if (level === 'Red') alertLevel = 'HIGH';
+      else if (level === 'Yellow') alertLevel = 'MEDIUM';
+
+      let isInsideProtectedZone = false;
+
+      // 2. Determine if inside protected zone (only if we have centroid data)
+      if (centroid && typeof centroid.lng === 'number' && typeof centroid.lat === 'number') {
+        const intersection = await ProtectedZone.findOne({
+          geometry: {
+            $geoIntersects: {
+              $geometry: {
+                type: 'Point',
+                coordinates: [centroid.lng, centroid.lat] // GeoJSON expects [lng, lat]
+              }
+            }
+          }
+        });
+
+        if (intersection) {
+          isInsideProtectedZone = true;
+          // 3. Elevate HIGH alerts to CRITICAL in protected zones
+          if (alertLevel === 'HIGH') {
+            alertLevel = 'CRITICAL';
+            message = `[CRITICAL - Protected Zone: ${intersection.name}] ${message}`;
+          }
+        }
+      }
+
       const alert = await Alert.create({
         alertId: crypto.randomUUID(),
         runId,
         regionId: alertRegionId,
         regionName: alertRegionName,
         type,
-        level,
+        level: alertLevel,
         message,
+        isInsideProtectedZone,
         emailStatus: { sent: false },
       });
 
@@ -136,18 +171,20 @@ router.post('/', async (req, res, next) => {
         io?.emit('alerts:new', alert.toObject ? alert.toObject() : alert);
       } catch (_) {}
 
-      if (shouldEmail && shouldSendEmail(level)) {
+      if (shouldEmail && (alertLevel === 'HIGH' || alertLevel === 'CRITICAL')) {
         try {
           const html = buildAlertEmailHtml({
             regionName: alertRegionName,
             type,
             level,
             message,
+            centroid: centroid || {},
+            changes: changes || {},
             beforeAfterRange: `${body.before.startDate}..${body.before.endDate} -> ${body.after.startDate}..${body.after.endDate}`,
           });
           const mailRes = await sendAlertEmail({
             to: emailTo,
-            subject: `Env Risk Alert: ${alertRegionName} (${level})`,
+            subject: `Env Risk Alert: ${alertRegionName} (${alertLevel})`,
             html,
           });
           await Alert.updateOne(
@@ -170,6 +207,23 @@ router.post('/', async (req, res, next) => {
 
     if (body.mode === 'karnataka') {
       const a = pythonResult.alerts || {};
+      const topRegion = (pythonResult.regions || []).reduce((best, curr) => {
+        const b = Number(best?.changes?.overallRiskScore ?? -1);
+        const c = Number(curr?.changes?.overallRiskScore ?? -1);
+        return c > b ? curr : best;
+      }, null);
+
+      const karnatakaChanges = {
+        ndviDropPct: Number.isFinite(Number(a.forestMaxDropPct)) ? Number(a.forestMaxDropPct) : undefined,
+        ndwiDropPct: Number.isFinite(Number(a.waterMaxDropPct)) ? Number(a.waterMaxDropPct) : undefined,
+        overallRiskScore: Number.isFinite(Number(topRegion?.changes?.overallRiskScore))
+          ? Number(topRegion?.changes?.overallRiskScore)
+          : undefined,
+        forestRisk: a.forestRiskLevel || topRegion?.changes?.forestRisk,
+        waterRisk: a.waterRiskLevel || topRegion?.changes?.waterRisk,
+        overallRisk: topRegion?.changes?.overallRisk,
+      };
+
       if (a.forestLossDetectedAny) {
         const forestMessage = `Forest loss signal detected in Karnataka (max NDVI drop: ${Number(a.forestMaxDropPct || 0).toFixed(
           2
@@ -180,6 +234,8 @@ router.post('/', async (req, res, next) => {
           type: 'FOREST_LOSS',
           level: a.forestRiskLevel || 'Red',
           message: forestMessage,
+          centroid: topRegion?.centroid,
+          changes: karnatakaChanges,
         });
       }
       if (a.waterShrinkDetectedAny) {
@@ -192,6 +248,8 @@ router.post('/', async (req, res, next) => {
           type: 'WATER_SHRINKAGE',
           level: a.waterRiskLevel || 'Red',
           message: waterMessage,
+          centroid: topRegion?.centroid,
+          changes: karnatakaChanges,
         });
       }
     } else {
@@ -206,6 +264,8 @@ router.post('/', async (req, res, next) => {
             type: 'FOREST_LOSS',
             level: changes.forestRisk,
             message: forestMessage,
+            centroid: regionResult.centroid,
+            changes,
           });
         }
 
@@ -217,6 +277,8 @@ router.post('/', async (req, res, next) => {
             type: 'WATER_SHRINKAGE',
             level: changes.waterRisk,
             message: waterMessage,
+            centroid: regionResult.centroid,
+            changes,
           });
         }
       }

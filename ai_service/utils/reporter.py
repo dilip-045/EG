@@ -57,3 +57,61 @@ def generate_pdf_report(analysis_data: dict) -> bytes:
     pdf = buffer.getvalue()
     buffer.close()
     return pdf
+
+def generate_summary_pdf_report(summary_data: dict) -> bytes:
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=letter)
+    width, height = letter
+    
+    report_type = summary_data.get("type", "Periodic")
+    
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(50, height - 50, f"EcoGuard AI {report_type} Summary Report")
+    
+    c.setFont("Helvetica", 12)
+    c.drawString(50, height - 80, f"Generated At: {summary_data.get('generatedAt', 'Unknown')}")
+    
+    y = height - 120
+    
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(50, y, "Global Statistics")
+    y -= 25
+    
+    c.setFont("Helvetica", 12)
+    c.drawString(70, y, f"Total Analysis Runs: {summary_data.get('totalAnalysisRuns', 0)}")
+    y -= 20
+    c.drawString(70, y, f"Average Forest Loss (NDVI Drop): {round(summary_data.get('avgForestDrop', 0), 2)}%")
+    y -= 20
+    c.drawString(70, y, f"Average Water Shrinkage (NDWI Drop): {round(summary_data.get('avgWaterDrop', 0), 2)}%")
+    y -= 30
+    
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(50, y, "Alerts Summary")
+    y -= 25
+    c.setFont("Helvetica", 12)
+    alerts = summary_data.get("alertsSummary", {})
+    for level, count in alerts.items():
+        c.drawString(70, y, f"{level} Alerts: {count}")
+        y -= 20
+    y -= 10
+    
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(50, y, "Top High-Risk Regions")
+    y -= 25
+    c.setFont("Helvetica", 12)
+    regions = summary_data.get("topRiskRegions", [])
+    if not regions:
+        c.drawString(70, y, "No high-risk regions recorded during this period.")
+    else:
+        for r in regions:
+            if y < 100:
+                c.showPage()
+                y = height - 50
+                c.setFont("Helvetica", 12)
+            c.drawString(70, y, f"• {r.get('regionName', 'Unknown')} (Score: {r.get('score', 0)}) - Category: {r.get('healthCategory', 'N/A')}")
+            y -= 20
+    
+    c.save()
+    pdf = buffer.getvalue()
+    buffer.close()
+    return pdf
